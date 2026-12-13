@@ -396,6 +396,18 @@ export default function Index() {
         next.accountName = accountsList.find((a) => a.id === voiceData.accountId)?.name;
       }
       if (voiceData.amount) next.amount = voiceData.amount;
+      // Re-sync with committed values so a stale interim preview (see handleVoicePreview)
+      // never lingers on screen after the final result disagrees with it
+      const acc = voiceAccumulatorRef.current;
+      if (acc.amount) next.amount = acc.amount;
+      if (acc.categoryId) {
+        next.categoryId = acc.categoryId;
+        next.categoryName = categoriesList.find((c) => c.id === acc.categoryId)?.name;
+      }
+      if (acc.accountId) {
+        next.accountId = acc.accountId;
+        next.accountName = accountsList.find((a) => a.id === acc.accountId)?.name;
+      }
       next.transcript = voiceData.description;
       return next;
     });
@@ -438,6 +450,32 @@ export default function Index() {
       clearTimeout(voiceTimeoutRef.current);
       voiceTimeoutRef.current = undefined;
     }
+  };
+
+  // Android live preview from interim results — updates the status chips only.
+  // Does NOT touch voiceAccumulatorRef, so it can't trigger auto-stop or the summary
+  // with a half-spoken amount; the final result (handleVoiceInput) commits the values.
+  const handleVoicePreview = (voiceData: {
+    categoryId?: string;
+    accountId?: string;
+    amount?: number;
+    description: string;
+  }) => {
+    if (allDetectedRef.current) return;
+    setLiveVoiceStatus(prev => {
+      const next = { ...prev };
+      if (voiceData.categoryId) {
+        next.categoryId = voiceData.categoryId;
+        next.categoryName = categoriesList.find((c) => c.id === voiceData.categoryId)?.name;
+      }
+      if (voiceData.accountId) {
+        next.accountId = voiceData.accountId;
+        next.accountName = accountsList.find((a) => a.id === voiceData.accountId)?.name;
+      }
+      if (voiceData.amount) next.amount = voiceData.amount;
+      next.transcript = voiceData.description;
+      return next;
+    });
   };
 
   // Handle voice recognition end - show result only when all 3 detected
@@ -815,7 +853,7 @@ export default function Index() {
                         {T("btn.reorder")}
                       </button>
                     )}
-                    <Recording onVoiceInput={handleVoiceInput} onVoiceEnd={handleVoiceEnd} startTrigger={voiceStartTrigger} stopTrigger={voiceStopTrigger} autoRestart={voiceAutoStart} />
+                    <Recording onVoiceInput={handleVoiceInput} onVoicePreview={handleVoicePreview} onVoiceEnd={handleVoiceEnd} startTrigger={voiceStartTrigger} stopTrigger={voiceStopTrigger} autoRestart={voiceAutoStart} />
                   </div>
                 </div>
                 <Carousel

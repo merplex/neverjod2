@@ -8,6 +8,9 @@ interface RecordingProps {
   onTranscript?: (text: string) => void;
   onVoiceInput?: (data: { categoryId?: string; accountId?: string; amount?: number; description: string }) => void;
   onVoiceEnd?: () => void;
+  // Android only: live, non-committed preview parsed from interim results so chips appear
+  // one by one while the user is still speaking. Never feeds the accumulator.
+  onVoicePreview?: (data: { categoryId?: string; accountId?: string; amount?: number; description: string }) => void;
   startTrigger?: number;
   stopTrigger?: number;
   autoRestart?: boolean;
@@ -39,7 +42,7 @@ const THAI_UNIT_RE = /แสน|หมื่น|พัน|ร้อย|สิบ
 // iOS: accumulate fields across multiple final results (SFSpeechRecognizer splits sentences)
 type MergedVoiceData = { categoryId?: string; accountId?: string; amount?: number; description: string };
 
-export default function Recording({ onTranscript, onVoiceInput, onVoiceEnd, startTrigger, stopTrigger, autoRestart }: RecordingProps) {
+export default function Recording({ onTranscript, onVoiceInput, onVoiceEnd, onVoicePreview, startTrigger, stopTrigger, autoRestart }: RecordingProps) {
   const [isListening, setIsListening] = useState(false);
   const [isSupported, setIsSupported] = useState(true);
   const recognitionRef = useRef<any>(null);
@@ -52,6 +55,7 @@ export default function Recording({ onTranscript, onVoiceInput, onVoiceEnd, star
   const onVoiceInputRef = useRef(onVoiceInput);
   const onVoiceEndRef = useRef(onVoiceEnd);
   const onTranscriptRef = useRef(onTranscript);
+  const onVoicePreviewRef = useRef(onVoicePreview);
   const autoRestartRef = useRef(autoRestart);
   const manualStopRef = useRef(false);
   // iOS only — accumulates best-matched fields across multiple final results
@@ -62,6 +66,7 @@ export default function Recording({ onTranscript, onVoiceInput, onVoiceEnd, star
   useEffect(() => { onVoiceInputRef.current = onVoiceInput; }, [onVoiceInput]);
   useEffect(() => { onVoiceEndRef.current = onVoiceEnd; }, [onVoiceEnd]);
   useEffect(() => { onTranscriptRef.current = onTranscript; }, [onTranscript]);
+  useEffect(() => { onVoicePreviewRef.current = onVoicePreview; }, [onVoicePreview]);
   useEffect(() => { autoRestartRef.current = autoRestart; }, [autoRestart]);
 
   // Stop when stopTrigger increments
@@ -234,6 +239,14 @@ export default function Recording({ onTranscript, onVoiceInput, onVoiceEnd, star
               // policy would silently lose the more accurate earlier guess.
               androidThaiCandidateRef.current = trackInterimCandidate(androidThaiCandidateRef.current, transcriptPart);
               console.log("[voice] Android interim Thai:", transcriptPart, "| units:", androidThaiCandidateRef.current.unitCount);
+            }
+            // Live preview: newer Android speech services hold back the FINAL result until the
+            // whole utterance ends, so without this every chip pops up at once at the end and
+            // the user gets no feedback while speaking. Interim text still has Thai number
+            // words (pre-normalization), so it parses amounts fine. Preview only — the final
+            // result below stays the single source of truth for the accumulator / auto-stop.
+            if (onVoicePreviewRef.current && transcriptPart.trim()) {
+              onVoicePreviewRef.current(parseVoiceInput(transcriptPart));
             }
             continue;
           }
